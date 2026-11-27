@@ -1,10 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { CatalogModule } from './catalog/catalog.module';
 import { CommonModule } from './common/common.module';
 import { validateEnv } from './config/env.validation';
 import { typeOrmConfigFactory } from './config/typeorm.config';
+import { ProductsModule } from './products/products.module';
 import { PruebaModule } from './prueba/prueba.module';
+import { RolesModule } from './roles/roles.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -14,6 +18,10 @@ import { PruebaModule } from './prueba/prueba.module';
       useFactory: typeOrmConfigFactory,
     }),
     CommonModule,
+    CatalogModule,
+    ProductsModule,
+    RolesModule,
+    UsersModule,
     PruebaModule,
   ],
 })
