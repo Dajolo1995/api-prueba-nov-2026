@@ -5,8 +5,8 @@ import { App } from 'supertest/types';
 import { CommonModule } from './../src/common/common.module';
 import { PruebaModule } from './../src/prueba/prueba.module';
 
-// Solo se cargan PruebaModule y CommonModule (global, provee ErrorService)
-// para que la prueba no dependa de la base de datos.
+// Only PruebaModule and CommonModule (global, provides ErrorService) are loaded
+// so the test does not depend on the database.
 describe('PruebaController (e2e)', () => {
   let app: INestApplication<App>;
 

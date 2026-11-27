@@ -11,7 +11,7 @@ import { Test } from '@nestjs/testing';
 import { QueryFailedError } from 'typeorm';
 import { ErrorService, PG_UNIQUE_VIOLATION } from './error.service';
 
-/** Ejecuta fn y devuelve lo que lanzó (falla la prueba si no lanza nada). */
+/** Runs fn and returns whatever it threw (fails the test if nothing is thrown). */
 const capture = (fn: () => unknown): unknown => {
   try {
     fn();
@@ -21,7 +21,7 @@ const capture = (fn: () => unknown): unknown => {
   throw new Error('Se esperaba que la función lanzara un error');
 };
 
-/** QueryFailedError como el que produce el driver pg ante un código dado. */
+/** QueryFailedError shaped like the one the pg driver produces for a given code. */
 const queryFailed = (code: string): QueryFailedError =>
   new QueryFailedError(
     'INSERT INTO products ...',

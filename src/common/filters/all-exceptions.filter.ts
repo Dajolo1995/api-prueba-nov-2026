@@ -11,11 +11,11 @@ import type { Request, Response } from 'express';
 
 const UNEXPECTED_ERROR_MESSAGE = 'Ocurrió un error inesperado';
 
-/** ISO 8601 en UTC sin milisegundos: YYYY-MM-DDTHH:mm:ssZ */
+/** ISO 8601 in UTC without milliseconds: YYYY-MM-DDTHH:mm:ssZ */
 const toIsoSeconds = (date: Date): string =>
   date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/** Obtiene el mensaje de una HttpException (texto, o lista si viene del ValidationPipe). */
+/** Extracts the message from an HttpException (a string, or a list when it comes from ValidationPipe). */
 const httpExceptionMessage = (exception: HttpException): string | string[] => {
   const body = exception.getResponse();
   if (typeof body === 'string') return body;
@@ -29,10 +29,10 @@ const httpExceptionMessage = (exception: HttpException): string | string[] => {
 };
 
 /**
- * Punto único donde se manejan los errores:
- * - HttpException → su propio status y mensaje.
- * - Cualquier otro → 500 con mensaje genérico y correlationId; el stack solo
- *   va al log (con ese correlationId), nunca a la respuesta.
+ * Single place where errors are turned into HTTP responses:
+ * - HttpException → its own status and message.
+ * - Anything else → 500 with a generic message and a correlationId; the stack
+ *   only goes to the log (tagged with that correlationId), never to the response.
  */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {

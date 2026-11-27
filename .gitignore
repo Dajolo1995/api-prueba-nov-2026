@@ -57,7 +57,7 @@ pids
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
-# Yarn 4 (PnP, no zero-installs): generated artifacts, recreated by `yarn install`
+# Yarn 4 (no zero-installs): generated artifacts, recreated by `yarn install`
 .pnp.*
 .yarn/*
 !.yarn/patches
