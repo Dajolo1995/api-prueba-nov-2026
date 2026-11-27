@@ -54,7 +54,7 @@ services:
       - "${PORT:-3000}:3000"
     volumes:
       - ./src:/app/src
-      - ./data:/data:ro
+      - ./productos.csv:/data/productos.csv:ro
     depends_on:
       db:
         condition: service_healthy

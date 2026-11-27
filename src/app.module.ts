@@ -8,6 +8,7 @@ import { typeOrmConfigFactory } from './config/typeorm.config';
 import { ProductsModule } from './products/products.module';
 import { PruebaModule } from './prueba/prueba.module';
 import { RolesModule } from './roles/roles.module';
+import { SeedModule } from './seed/seed.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -22,6 +23,7 @@ import { UsersModule } from './users/users.module';
     ProductsModule,
     RolesModule,
     UsersModule,
+    SeedModule,
     PruebaModule,
   ],
 })

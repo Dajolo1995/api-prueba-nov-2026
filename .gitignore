@@ -65,3 +65,6 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+# Initial load report (written by the seed)
+load-report.json

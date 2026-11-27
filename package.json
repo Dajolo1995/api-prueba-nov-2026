@@ -25,7 +25,9 @@
     "docker:reset": "docker compose down -v",
     "migrate": "docker compose exec api yarn db:migrate",
     "db:migrate": "typeorm-ts-node-commonjs migration:run -d src/database/data-source.ts",
-    "db:revert": "typeorm-ts-node-commonjs migration:revert -d src/database/data-source.ts"
+    "db:revert": "typeorm-ts-node-commonjs migration:revert -d src/database/data-source.ts",
+    "db:seed": "ts-node src/seed/seed.cli.ts",
+    "seed": "docker compose exec api yarn db:seed"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
