@@ -2,25 +2,26 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import { PruebaModule } from './../src/prueba/prueba.module';
 
-describe('AppController (e2e)', () => {
+// Only PruebaModule is loaded so the test doesn't depend on the database.
+describe('PruebaController (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
+      imports: [PruebaModule],
     }).compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();
   });
 
-  it('/ (GET)', () => {
+  it('/api/prueba (GET)', () => {
     return request(app.getHttpServer())
-      .get('/')
+      .get('/api/prueba')
       .expect(200)
-      .expect('Hello World!');
+      .expect('Hello world');
   });
 
   afterEach(async () => {

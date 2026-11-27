@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { validateEnv } from './config/env.validation';
 import { typeOrmConfigFactory } from './config/typeorm.config';
+import { PruebaModule } from './prueba/prueba.module';
 
 @Module({
   imports: [
@@ -11,6 +12,7 @@ import { typeOrmConfigFactory } from './config/typeorm.config';
       inject: [ConfigService],
       useFactory: typeOrmConfigFactory,
     }),
+    PruebaModule,
   ],
 })
 export class AppModule {}
