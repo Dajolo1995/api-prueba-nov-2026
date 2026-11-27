@@ -8,15 +8,12 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { QueryFailedError } from 'typeorm';
+import { Prisma } from '@prisma/client';
 
-/** Postgres error code for a UNIQUE constraint violation. */
-export const PG_UNIQUE_VIOLATION = '23505';
-
-const isUniqueViolation = (error: unknown): boolean =>
-  error instanceof QueryFailedError &&
-  (error.driverError as { code?: unknown } | undefined)?.code ===
-    PG_UNIQUE_VIOLATION;
+/** Prisma: unique constraint violation (also raised by the partial unique indexes). */
+export const PRISMA_UNIQUE_VIOLATION = 'P2002';
+/** Prisma: the record an update/delete targets does not exist. */
+export const PRISMA_RECORD_NOT_FOUND = 'P2025';
 
 /**
  * Single entry point for throwing HTTP errors from any service: call the
@@ -56,13 +53,21 @@ export class ErrorService {
   /**
    * For use in catch blocks:
    * - HttpException → rethrown as is.
-   * - Postgres UNIQUE violation (23505) → 409 "El registro ya existe".
+   * - Prisma P2002 (unique violation) → 409 "El registro ya existe".
+   * - Prisma P2025 (record to update not found) → 404 "El registro no existe".
    * - Anything else → rethrown untouched; AllExceptionsFilter turns it into a
    *   500 with a correlationId.
    */
   handle(error: unknown): never {
     if (error instanceof HttpException) throw error;
-    if (isUniqueViolation(error)) this.conflict('El registro ya existe');
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === PRISMA_UNIQUE_VIOLATION) {
+        this.conflict('El registro ya existe');
+      }
+      if (error.code === PRISMA_RECORD_NOT_FOUND) {
+        this.notFound('El registro no existe');
+      }
+    }
     throw error;
   }
 }

@@ -2,17 +2,17 @@ import { writeFile, readFile } from 'fs/promises';
 import { resolve } from 'path';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Prisma } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import { parse } from 'csv-parse/sync';
-import { DataSource, EntityManager, In } from 'typeorm';
-import { Category } from '../catalog/entities/category.entity';
-import { SubCategory } from '../catalog/entities/subcategory.entity';
 import { ErrorService } from '../common/errors/error.service';
-import { Product } from '../products/entities/product.entity';
-import { Role } from '../roles/entities/role.entity';
-import { User } from '../users/entities/user.entity';
+import { PrismaService } from '../prisma/prisma.service';
+import { BCRYPT_ROUNDS } from '../users/password';
 import { analyzeRows, CsvAnalysis, RowIssue } from './csv-analyzer';
-import { BCRYPT_ROUNDS, ROLE_SEEDS, USER_SEEDS } from './seed-data';
+import { ROLE_SEEDS, USER_SEEDS } from './seed-data';
+
+/** Interactive transactions default to 5 s; hashing and 111 inserts can take longer on a cold start. */
+const TRANSACTION_TIMEOUT_MS = 30_000;
 
 /** Per-table row counts. */
 export interface TableCounts {
@@ -70,25 +70,30 @@ const printTable = (title: string, issues: RowIssue[]): void => {
 /**
  * Loads the products CSV plus the base roles and users.
  *
- * Every insert uses ON CONFLICT DO NOTHING (roles by code, categories and
- * subcategories by code, products by upc_code, users by username), all in one
- * transaction: re-running never duplicates rows and never overwrites changes
- * made from the app.
+ * Everything runs in one transaction and only inserts what is missing, so
+ * re-running never duplicates rows and never overwrites changes made from the
+ * app:
+ * - categories and subcategories (no soft delete, plain unique code):
+ *   createMany with skipDuplicates.
+ * - roles (code), users (username) and products (UPC): the existing values in
+ *   ANY state, soft-deleted included, are read first and filtered out. See
+ *   insertRoles for why skipDuplicates is not enough there.
  */
 @Injectable()
 export class SeedService implements OnApplicationBootstrap {
   private readonly logger = new Logger(SeedService.name);
 
   constructor(
-    private readonly dataSource: DataSource,
+    private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly errors: ErrorService,
   ) {}
 
   /**
-   * Startup hook (runs after migrations). Loads the CSV only when
-   * SEED_ON_STARTUP is "true" (default) and the products table is empty;
-   * otherwise it only makes sure the roles and users exist.
+   * Startup hook. Migrations already ran (`prisma migrate deploy` before the
+   * app starts). Loads the CSV only when SEED_ON_STARTUP is "true" (default)
+   * and the products table is empty; otherwise it only makes sure the roles
+   * and users exist.
    */
   async onApplicationBootstrap(): Promise<void> {
     try {
@@ -97,7 +102,9 @@ export class SeedService implements OnApplicationBootstrap {
           .get<string>('SEED_ON_STARTUP', 'true')
           .trim()
           .toLowerCase() === 'true';
-      const products = await this.dataSource.getRepository(Product).count();
+      // No deletedAt filter on purpose: if every product was soft-deleted the
+      // data is still "loaded"; the load must not start over.
+      const products = await this.prisma.product.count();
 
       if (enabled && products === 0) {
         this.logger.log('Startup load: products table is empty, loading CSV');
@@ -106,7 +113,7 @@ export class SeedService implements OnApplicationBootstrap {
       }
 
       const reason = enabled
-        ? `data already loaded (${products} products)`
+        ? `data already loaded (${products} products, soft-deleted included)`
         : 'SEED_ON_STARTUP is not "true"';
       this.logger.log(
         `Startup load skipped: ${reason}; only ensuring roles and users`,
@@ -132,14 +139,17 @@ export class SeedService implements OnApplicationBootstrap {
       }) as string[][];
       const analysis = analyzeRows(records);
 
-      const inserted = await this.dataSource.transaction(async (manager) => {
-        const roles = await this.insertRoles(manager);
-        const users = await this.insertUsers(manager);
-        const categories = await this.insertCategories(manager, analysis);
-        const subcategories = await this.insertSubCategories(manager, analysis);
-        const products = await this.insertProducts(manager, analysis);
-        return { categories, subcategories, products, roles, users };
-      });
+      const inserted = await this.prisma.$transaction(
+        async (tx) => {
+          const roles = await this.insertRoles(tx);
+          const users = await this.insertUsers(tx);
+          const categories = await this.insertCategories(tx, analysis);
+          const subcategories = await this.insertSubCategories(tx, analysis);
+          const products = await this.insertProducts(tx, analysis);
+          return { categories, subcategories, products, roles, users };
+        },
+        { timeout: TRANSACTION_TIMEOUT_MS },
+      );
 
       const totals = await this.countTotals();
       const result = toLoadResult(analysis, inserted, totals);
@@ -154,26 +164,28 @@ export class SeedService implements OnApplicationBootstrap {
   /** Inserts the base roles and users if missing. Returns how many were inserted. */
   async ensureRolesAndUsers(): Promise<Pick<TableCounts, 'roles' | 'users'>> {
     try {
-      return await this.dataSource.transaction(async (manager) => ({
-        roles: await this.insertRoles(manager),
-        users: await this.insertUsers(manager),
-      }));
+      return await this.prisma.$transaction(
+        async (tx) => ({
+          roles: await this.insertRoles(tx),
+          users: await this.insertUsers(tx),
+        }),
+        { timeout: TRANSACTION_TIMEOUT_MS },
+      );
     } catch (error) {
       this.errors.handle(error);
     }
   }
 
+  /** Row counts; products, roles and users count active rows only. */
   async countTotals(): Promise<TableCounts> {
     try {
-      const count = (entity: new () => object) =>
-        this.dataSource.getRepository(entity).count();
       const [categories, subcategories, products, roles, users] =
-        await Promise.all([
-          count(Category),
-          count(SubCategory),
-          count(Product),
-          count(Role),
-          count(User),
+        await this.prisma.$transaction([
+          this.prisma.category.count(),
+          this.prisma.subCategory.count(),
+          this.prisma.product.count({ where: { deletedAt: null } }),
+          this.prisma.role.count({ where: { deletedAt: null } }),
+          this.prisma.user.count({ where: { deletedAt: null } }),
         ]);
       return { categories, subcategories, products, roles, users };
     } catch (error) {
@@ -181,129 +193,133 @@ export class SeedService implements OnApplicationBootstrap {
     }
   }
 
-  /** INSERT ... ON CONFLICT DO NOTHING RETURNING id; Postgres only returns the inserted rows. */
-  private async insertIgnoringConflicts<T extends object>(
-    manager: EntityManager,
-    entity: new () => T,
-    values: Partial<T>[],
-  ): Promise<number> {
+  /**
+   * Roles, users and products are unique only among active rows (partial
+   * unique indexes WHERE deleted_at IS NULL). skipDuplicates (ON CONFLICT DO
+   * NOTHING) only skips rows that clash with an ACTIVE one, so it would
+   * re-insert a role, user or product that was soft-deleted from the app. The
+   * existing values are therefore read in any state and filtered out first.
+   */
+  private async insertRoles(tx: Prisma.TransactionClient): Promise<number> {
     try {
-      if (values.length === 0) return 0;
-      const result = await manager
-        .createQueryBuilder()
-        .insert()
-        .into(entity)
-        .values(values as never)
-        .orIgnore()
-        .returning('id')
-        .execute();
-      return (result.raw as unknown[]).length;
+      const existing = await tx.role.findMany({ select: { code: true } });
+      const codes = new Set(existing.map((role) => role.code));
+      const missing = ROLE_SEEDS.filter((role) => !codes.has(role.code));
+      if (missing.length === 0) return 0;
+      const { count } = await tx.role.createMany({ data: missing });
+      return count;
     } catch (error) {
       this.errors.handle(error);
     }
   }
 
-  private async insertRoles(manager: EntityManager): Promise<number> {
+  /** Same approach as insertRoles; usernames compared lower-case. */
+  private async insertUsers(tx: Prisma.TransactionClient): Promise<number> {
     try {
-      return await this.insertIgnoringConflicts(manager, Role, ROLE_SEEDS);
-    } catch (error) {
-      this.errors.handle(error);
-    }
-  }
-
-  private async insertUsers(manager: EntityManager): Promise<number> {
-    try {
-      const roles = await manager.find(Role, {
-        where: { code: In(USER_SEEDS.map((user) => user.roleCode)) },
+      const existing = await tx.user.findMany({ select: { username: true } });
+      const usernames = new Set(
+        existing.map((user) => user.username.toLowerCase()),
+      );
+      const roles = await tx.role.findMany({
+        where: {
+          code: { in: USER_SEEDS.map((user) => user.roleCode) },
+          deletedAt: null,
+        },
+        select: { id: true, code: true },
       });
       const roleIds = new Map(roles.map((role) => [role.code, role.id]));
-      const users = await Promise.all(
-        USER_SEEDS.map(async (user) => ({
-          username: user.username,
+      // A seed user whose role is no longer active is skipped instead of failing the load.
+      const missing = USER_SEEDS.filter(
+        (user) =>
+          !usernames.has(user.username.toLowerCase()) &&
+          roleIds.has(user.roleCode),
+      );
+      if (missing.length === 0) return 0;
+      const data = await Promise.all(
+        missing.map(async (user) => ({
+          username: user.username.trim().toLowerCase(),
           passwordHash: await hash(user.password, BCRYPT_ROUNDS),
           roleId: roleIds.get(user.roleCode)!,
         })),
       );
-      return await this.insertIgnoringConflicts(manager, User, users);
+      const { count } = await tx.user.createMany({ data });
+      return count;
     } catch (error) {
       this.errors.handle(error);
     }
   }
 
   private async insertCategories(
-    manager: EntityManager,
+    tx: Prisma.TransactionClient,
     analysis: CsvAnalysis,
   ): Promise<number> {
     try {
-      const values = Object.keys(analysis.categories).map((code) => ({ code }));
-      return await this.insertIgnoringConflicts(manager, Category, values);
+      const { count } = await tx.category.createMany({
+        data: Object.keys(analysis.categories).map((code) => ({ code })),
+        skipDuplicates: true,
+      });
+      return count;
     } catch (error) {
       this.errors.handle(error);
     }
   }
 
   private async insertSubCategories(
-    manager: EntityManager,
+    tx: Prisma.TransactionClient,
     analysis: CsvAnalysis,
   ): Promise<number> {
     try {
-      const categoryIds = await this.idsByCode(
-        manager,
-        Category,
-        Object.keys(analysis.categories),
-      );
-      const values = Object.entries(analysis.categories).flatMap(
-        ([categoryCode, subCodes]) =>
-          subCodes.map((code) => ({
-            code,
-            categoryId: categoryIds.get(categoryCode)!,
-          })),
-      );
-      return await this.insertIgnoringConflicts(manager, SubCategory, values);
+      const categories = await tx.category.findMany({
+        where: { code: { in: Object.keys(analysis.categories) } },
+        select: { id: true, code: true },
+      });
+      const categoryIds = new Map(categories.map((c) => [c.code, c.id]));
+      const { count } = await tx.subCategory.createMany({
+        data: Object.entries(analysis.categories).flatMap(
+          ([categoryCode, subCodes]) =>
+            subCodes.map((code) => ({
+              code,
+              categoryId: categoryIds.get(categoryCode)!,
+            })),
+        ),
+        skipDuplicates: true,
+      });
+      return count;
     } catch (error) {
       this.errors.handle(error);
     }
   }
 
+  /** Same approach as insertRoles: a soft-deleted product is never brought back. */
   private async insertProducts(
-    manager: EntityManager,
+    tx: Prisma.TransactionClient,
     analysis: CsvAnalysis,
   ): Promise<number> {
     try {
+      const existing = await tx.product.findMany({ select: { upcCode: true } });
+      const upcs = new Set(existing.map((product) => product.upcCode));
       // Subcategory ids come from the DB, so an existing subcategory keeps the
       // category it has there even if it was changed from the app.
-      const subCategoryIds = await this.idsByCode(
-        manager,
-        SubCategory,
-        Object.values(analysis.categories).flat(),
-      );
-      const values = analysis.valid.map((row) => ({
-        sourceId: row.sourceId,
-        upcCode: row.upcCode,
-        upcDescription: row.upcDescription,
-        subCategoryId: subCategoryIds.get(row.subCategoryCode)!,
-        dateAdded: row.dateAdded,
-        updatedDate: row.updatedDate,
-        addedBy: row.addedBy,
-        modifiedBy: row.modifiedBy,
-      }));
-      return await this.insertIgnoringConflicts(manager, Product, values);
-    } catch (error) {
-      this.errors.handle(error);
-    }
-  }
-
-  private async idsByCode(
-    manager: EntityManager,
-    entity: typeof Category | typeof SubCategory,
-    codes: string[],
-  ): Promise<Map<string, number>> {
-    try {
-      const rows: { id: number; code: string }[] = await manager.find(entity, {
+      const subCategories = await tx.subCategory.findMany({
+        where: { code: { in: Object.values(analysis.categories).flat() } },
         select: { id: true, code: true },
-        where: { code: In(codes) },
       });
-      return new Map(rows.map((row) => [row.code, row.id]));
+      const subCategoryIds = new Map(subCategories.map((s) => [s.code, s.id]));
+      const data = analysis.valid
+        .filter((row) => !upcs.has(row.upcCode))
+        .map((row) => ({
+          sourceId: row.sourceId,
+          upcCode: row.upcCode,
+          upcDescription: row.upcDescription,
+          subCategoryId: subCategoryIds.get(row.subCategoryCode)!,
+          dateAdded: row.dateAdded,
+          updatedDate: row.updatedDate,
+          addedBy: row.addedBy,
+          modifiedBy: row.modifiedBy,
+        }));
+      if (data.length === 0) return 0;
+      const { count } = await tx.product.createMany({ data });
+      return count;
     } catch (error) {
       this.errors.handle(error);
     }

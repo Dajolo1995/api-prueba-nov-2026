@@ -29,7 +29,7 @@ const analyze = (...rows: string[][]) => analyzeRows([HEADER, ...rows]);
 describe('analyzeRows', () => {
   describe('header', () => {
     it('throws on an unexpected header', () => {
-      const header = [...HEADER];
+      const header: string[] = [...HEADER];
       header[2] = 'Upc';
       expect(() => analyzeRows([header, row()])).toThrow(/Encabezado/);
     });

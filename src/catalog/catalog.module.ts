@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { Category } from './entities/category.entity';
-import { SubCategory } from './entities/subcategory.entity';
+import { CatalogController } from './catalog.controller';
+import { CatalogQueryService } from './catalog-query.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Category, SubCategory])],
-  exports: [TypeOrmModule],
+  controllers: [CatalogController],
+  providers: [CatalogQueryService],
+  exports: [CatalogQueryService],
 })
 export class CatalogModule {}

@@ -13,6 +13,8 @@ const bootstrap = async (): Promise<void> => {
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: false,
+      // One message per field (e.g. a missing value fails both IsString and IsNotEmpty).
+      stopAtFirstError: true,
     }),
   );
   app.useGlobalFilters(new AllExceptionsFilter());

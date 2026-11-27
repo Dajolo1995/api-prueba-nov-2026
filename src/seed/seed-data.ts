@@ -19,8 +19,6 @@ export interface UserSeed {
   roleCode: string;
 }
 
-export const BCRYPT_ROUNDS = 10;
-
 export const ROLE_SEEDS: RoleSeed[] = [
   {
     code: 'admin',

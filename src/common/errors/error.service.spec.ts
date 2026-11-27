@@ -8,8 +8,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { QueryFailedError } from 'typeorm';
-import { ErrorService, PG_UNIQUE_VIOLATION } from './error.service';
+import { Prisma } from '@prisma/client';
+import {
+  ErrorService,
+  PRISMA_RECORD_NOT_FOUND,
+  PRISMA_UNIQUE_VIOLATION,
+} from './error.service';
 
 /** Runs fn and returns whatever it threw (fails the test if nothing is thrown). */
 const capture = (fn: () => unknown): unknown => {
@@ -21,13 +25,12 @@ const capture = (fn: () => unknown): unknown => {
   throw new Error('Se esperaba que la función lanzara un error');
 };
 
-/** QueryFailedError shaped like the one the pg driver produces for a given code. */
-const queryFailed = (code: string): QueryFailedError =>
-  new QueryFailedError(
-    'INSERT INTO products ...',
-    [],
-    Object.assign(new Error('error del driver'), { code }),
-  );
+/** Known request error as Prisma raises it for a given code. */
+const prismaError = (code: string): Prisma.PrismaClientKnownRequestError =>
+  new Prisma.PrismaClientKnownRequestError(`Prisma error ${code}`, {
+    code,
+    clientVersion: Prisma.prismaVersion.client,
+  });
 
 describe('ErrorService', () => {
   let errors: ErrorService;
@@ -88,9 +91,9 @@ describe('ErrorService', () => {
       expect(capture(() => errors.handle(original))).toBe(original);
     });
 
-    it(`traduce QueryFailedError ${PG_UNIQUE_VIOLATION} a ConflictException`, () => {
+    it(`traduce Prisma ${PRISMA_UNIQUE_VIOLATION} a 409 ConflictException`, () => {
       const error = capture(() =>
-        errors.handle(queryFailed(PG_UNIQUE_VIOLATION)),
+        errors.handle(prismaError(PRISMA_UNIQUE_VIOLATION)),
       ) as HttpException;
 
       expect(error).toBeInstanceOf(ConflictException);
@@ -98,8 +101,18 @@ describe('ErrorService', () => {
       expect(error.message).toBe('El registro ya existe');
     });
 
-    it('relanza sin tocar un QueryFailedError con otro código', () => {
-      const original = queryFailed('23503');
+    it(`traduce Prisma ${PRISMA_RECORD_NOT_FOUND} a 404 NotFoundException`, () => {
+      const error = capture(() =>
+        errors.handle(prismaError(PRISMA_RECORD_NOT_FOUND)),
+      ) as HttpException;
+
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect(error.getStatus()).toBe(HttpStatus.NOT_FOUND);
+      expect(error.message).toBe('El registro no existe');
+    });
+
+    it('relanza sin tocar un error de Prisma con otro código', () => {
+      const original = prismaError('P2003');
       expect(capture(() => errors.handle(original))).toBe(original);
     });
 

@@ -8,12 +8,9 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { Request, Response } from 'express';
+import { toIsoSeconds } from '../utils/date';
 
 const UNEXPECTED_ERROR_MESSAGE = 'Ocurrió un error inesperado';
-
-/** ISO 8601 in UTC without milliseconds: YYYY-MM-DDTHH:mm:ssZ */
-const toIsoSeconds = (date: Date): string =>
-  date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 /** Extracts the message from an HttpException (a string, or a list when it comes from ValidationPipe). */
 const httpExceptionMessage = (exception: HttpException): string | string[] => {
@@ -27,6 +24,10 @@ const httpExceptionMessage = (exception: HttpException): string | string[] => {
   }
   return exception.message;
 };
+
+/** An object response body that carries its own fields instead of a `message`. */
+const isStructuredBody = (body: unknown): body is Record<string, unknown> =>
+  typeof body === 'object' && body !== null && !('message' in body);
 
 /**
  * Single place where errors are turned into HTTP responses:
@@ -47,12 +48,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     if (exception instanceof HttpException) {
       const statusCode = exception.getStatus();
-      response.status(statusCode).json({
-        statusCode,
-        message: httpExceptionMessage(exception),
-        path,
-        timestamp,
-      });
+      const body = exception.getResponse();
+      // A structured payload without `message` (e.g. the terminus health
+      // result: status / info / error / details) keeps its fields, so a 503
+      // still tells which dependency is down.
+      const payload = isStructuredBody(body)
+        ? body
+        : { message: httpExceptionMessage(exception) };
+      response
+        .status(statusCode)
+        .json({ statusCode, ...payload, path, timestamp });
       return;
     }
 

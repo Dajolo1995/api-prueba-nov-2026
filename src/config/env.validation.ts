@@ -30,6 +30,14 @@ export const validateEnv = (
     );
   }
 
+  // Same format jsonwebtoken accepts: a number of seconds or a number with a unit (24h, 30m, 7d).
+  const expiresIn = String(config.JWT_EXPIRES_IN).trim();
+  if (!/^\d+\s*(ms|s|m|h|d|w|y)?$/i.test(expiresIn)) {
+    throw new Error(
+      `JWT_EXPIRES_IN debe ser un número de segundos o un número con unidad, p. ej. 24h, 30m o 7d (recibido: "${expiresIn}")`,
+    );
+  }
+
   // Return the whole object (not just the required keys) so ConfigService
   // keeps serving optional variables such as CSV_PATH.
   return { ...config, PORT: port };

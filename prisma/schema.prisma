@@ -1,0 +1,99 @@
+// Prisma schema: the only data access layer of the API.
+// Models are camelCase; @@map / @map keep the snake_case table and column names.
+//
+// Things Prisma cannot express live as raw SQL at the end of the init
+// migration: the UPC format CHECK, the role weight CHECK and the partial
+// unique indexes (unique among rows that are not soft-deleted).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Category {
+  id            Int           @id @default(autoincrement())
+  code          String        @unique @db.VarChar(20)
+  /// Nullable: the CSV only carries codes, not names.
+  name          String?       @db.VarChar(100)
+  subCategories SubCategory[]
+
+  @@map("categories")
+}
+
+model SubCategory {
+  id         Int       @id @default(autoincrement())
+  code       String    @unique @db.VarChar(20)
+  /// Nullable: the CSV only carries codes, not names.
+  name       String?   @db.VarChar(100)
+  categoryId Int       @map("category_id")
+  category   Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  products   Product[]
+
+  @@index([categoryId])
+  @@map("subcategories")
+}
+
+/// A product belongs to exactly one subcategory. There is deliberately no
+/// category_id: the category is reached through the subcategory, so the two
+/// can never disagree.
+model Product {
+  id             Int         @id @default(autoincrement())
+  /// Row Id from the CSV. Not unique in the file; traceability only.
+  sourceId       Int?        @map("source_id")
+  /// CHAR(12) text, not numeric: UPCs can start with 0 (010433218194) and a
+  /// number would drop that digit. Deliberate deviation from the PO's request.
+  /// Format CHECK and uniqueness among active rows are raw SQL in the migration
+  /// (no @unique here: a soft-deleted UPC can be created again).
+  upcCode        String      @map("upc_code") @db.Char(12)
+  upcDescription String?     @map("upc_description") @db.VarChar(255)
+  subCategoryId  Int         @map("subcategory_id")
+  subCategory    SubCategory @relation(fields: [subCategoryId], references: [id], onDelete: Restrict)
+  /// Nullable: invalid CSV dates are stored as null (with a warning in the load report).
+  dateAdded      DateTime?   @map("date_added") @db.Timestamptz
+  updatedDate    DateTime?   @map("updated_date") @db.Timestamptz
+  addedBy        String?     @map("added_by") @db.VarChar(100)
+  modifiedBy     String?     @map("modified_by") @db.VarChar(100)
+  /// Soft delete: every read filters deletedAt: null.
+  deletedAt      DateTime?   @map("deleted_at") @db.Timestamptz
+
+  @@index([subCategoryId])
+  @@map("products")
+}
+
+model Role {
+  id          Int       @id @default(autoincrement())
+  /// Unique among active rows only (partial index in the migration).
+  code        String    @db.VarChar(30)
+  name        String    @db.VarChar(100)
+  /// Privilege rank: 1 is the most privileged (CHECK weight >= 1 in the migration).
+  weight      Int
+  permissions String[]  @default([])
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz
+  users       User[]
+
+  @@map("roles")
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  /// Stored trimmed and lower-case. Unique case-insensitively among active
+  /// rows only (partial index on LOWER(username) in the migration).
+  username     String    @db.VarChar(150)
+  /// bcrypt hash, never the plain password. Omitted from every query by the
+  /// PrismaService global omit; only the login query asks for it.
+  passwordHash String    @map("password_hash") @db.VarChar(100)
+  roleId       Int       @map("role_id")
+  role         Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz
+
+  @@index([roleId])
+  @@map("users")
+}
