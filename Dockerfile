@@ -3,15 +3,14 @@
 # ---------- base ----------
 FROM node:22-alpine AS base
 WORKDIR /app
-# Yarn 4 (PnP) via corepack; the version comes from "packageManager" in package.json.
-# The Yarn cache stays inside /app (not in root's $HOME) so the `node` user can read it in prod.
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
-    YARN_ENABLE_GLOBAL_CACHE=false
+# Yarn 4 via corepack; the version comes from "packageManager" in package.json
+# and the linker (node-modules) from .yarnrc.yml.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 
 # ---------- deps ----------
 FROM base AS deps
-COPY package.json yarn.lock ./
+COPY package.json yarn.lock .yarnrc.yml ./
 RUN yarn install --immutable
 
 # ---------- dev (hot reload with ./src mounted) ----------
@@ -28,15 +27,10 @@ RUN yarn build
 # ---------- prod ----------
 FROM base AS prod
 ENV NODE_ENV=production
-COPY package.json yarn.lock ./
-# With PnP the cache IS the installation (.yarn/cache), so it isn't deleted;
-# only temporary files are cleaned up.
+COPY package.json yarn.lock .yarnrc.yml ./
 RUN yarn workspaces focus --all --production \
-    && rm -rf /root/.yarn/berry/cache /tmp/*
+    && yarn cache clean --all
 COPY --from=build /app/dist ./dist
-# PnP: without node_modules, node needs the Yarn resolution hooks.
-ENV NODE_OPTIONS="--require /app/.pnp.cjs --experimental-loader /app/.pnp.loader.mjs"
-RUN chown -R node:node /app
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main"]
