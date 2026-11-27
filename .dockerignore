@@ -6,7 +6,7 @@ coverage
 .env
 data
 
-# Local Yarn state (cache, install state); the image generates its own with `yarn install`
+# Estado local de Yarn (caché, install state); la imagen genera el suyo con `yarn install`
 .yarn/cache
 .yarn/unplugged
 .yarn/install-state.gz

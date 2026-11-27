@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { CommonModule } from './common/common.module';
 import { validateEnv } from './config/env.validation';
 import { typeOrmConfigFactory } from './config/typeorm.config';
 import { PruebaModule } from './prueba/prueba.module';
@@ -12,6 +13,7 @@ import { PruebaModule } from './prueba/prueba.module';
       inject: [ConfigService],
       useFactory: typeOrmConfigFactory,
     }),
+    CommonModule,
     PruebaModule,
   ],
 })

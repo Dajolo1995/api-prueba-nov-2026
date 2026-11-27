@@ -5,13 +5,13 @@ const REQUIRED_ENV_VARS = [
   'JWT_EXPIRES_IN',
 ] as const;
 
-// Environment variables always arrive as strings; anything else counts as missing.
+// Las variables de entorno siempre llegan como texto; cualquier otra cosa cuenta como faltante.
 const isBlank = (value: unknown): boolean =>
   typeof value !== 'string' || value.trim() === '';
 
 /**
- * Validates the environment variables at startup. If one is missing, the app
- * doesn't start and the error lists which ones are missing.
+ * Valida las variables de entorno al arrancar. Si falta alguna, la app no
+ * arranca y el error dice cuáles faltan.
  */
 export const validateEnv = (
   config: Record<string, unknown>,
@@ -30,7 +30,7 @@ export const validateEnv = (
     );
   }
 
-  // Return the full object (not just the required variables) so that
-  // ConfigService keeps serving the optional ones, such as CSV_PATH.
+  // Se devuelve el objeto completo (no solo las obligatorias) para que
+  // ConfigService siga sirviendo las opcionales, como CSV_PATH.
   return { ...config, PORT: port };
 };

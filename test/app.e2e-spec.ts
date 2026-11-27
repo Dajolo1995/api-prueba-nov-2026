@@ -4,7 +4,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { PruebaModule } from './../src/prueba/prueba.module';
 
-// Only PruebaModule is loaded so the test doesn't depend on the database.
+// Solo se carga PruebaModule para que la prueba no dependa de la base de datos.
 describe('PruebaController (e2e)', () => {
   let app: INestApplication<App>;
 

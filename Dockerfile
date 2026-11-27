@@ -3,8 +3,8 @@
 # ---------- base ----------
 FROM node:22-alpine AS base
 WORKDIR /app
-# Yarn 4 via corepack; the version comes from "packageManager" in package.json
-# and the linker (node-modules) from .yarnrc.yml.
+# Yarn 4 con corepack; la versión sale de "packageManager" en package.json
+# y el linker (node-modules) de .yarnrc.yml.
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 
@@ -13,7 +13,7 @@ FROM base AS deps
 COPY package.json yarn.lock .yarnrc.yml ./
 RUN yarn install --immutable
 
-# ---------- dev (hot reload with ./src mounted) ----------
+# ---------- dev (hot reload con ./src montado) ----------
 FROM deps AS dev
 COPY . .
 EXPOSE 3000

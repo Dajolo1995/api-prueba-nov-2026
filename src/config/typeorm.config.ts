@@ -2,8 +2,8 @@ import type { ConfigService } from '@nestjs/config';
 import type { TypeOrmModuleOptions } from '@nestjs/typeorm';
 
 /**
- * Single source of TypeORM options, built from ConfigService.
- * TypeOrmModule.forRootAsync uses it in AppModule.
+ * Única fuente de las opciones de TypeORM, armadas desde ConfigService.
+ * La usa TypeOrmModule.forRootAsync en AppModule.
  */
 export const typeOrmConfigFactory = (
   config: ConfigService,
