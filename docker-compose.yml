@@ -36,5 +36,28 @@ services:
       db:
         condition: service_healthy
 
+  api:
+    build:
+      context: .
+      target: dev
+    container_name: prueba-upc-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Inside the Docker network the DB is host `db` on the internal port 5432 (not localhost:5151).
+      DATABASE_URL: postgresql://${POSTGRES_USER:-prueba}:${POSTGRES_PASSWORD:-prueba123}@db:5432/${POSTGRES_DB:-productos_upc}
+      CSV_PATH: /data/productos.csv
+      TZ: UTC
+      # The container always listens on 3000; PORT from .env only picks the host port.
+      PORT: 3000
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - ./src:/app/src
+      - ./data:/data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:

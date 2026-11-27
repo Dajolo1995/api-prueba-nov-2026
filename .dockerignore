@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+.git
+*.log
+.env
+data
+
+# Yarn PnP generated on the host (macOS): the image generates its own with `yarn install`
+.pnp.cjs
+.pnp.loader.mjs
+.yarn/cache
+.yarn/unplugged
+.yarn/install-state.gz
+.yarn/build-state.yml
