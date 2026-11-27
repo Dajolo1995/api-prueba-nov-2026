@@ -2,6 +2,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
 const bootstrap = async (): Promise<void> => {
   const app = await NestFactory.create(AppModule);
@@ -14,6 +15,7 @@ const bootstrap = async (): Promise<void> => {
       forbidNonWhitelisted: false,
     }),
   );
+  app.useGlobalFilters(new AllExceptionsFilter());
 
   const port = app.get(ConfigService).get<number>('PORT', 3000);
   await app.listen(port);
